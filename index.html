@@ -352,7 +352,7 @@ CATS.forEach(function (c, ci) {
   c.nominees.forEach(function (n, k) {
     mk('<div class="nom"><div class="ncap caps">' + esc(c.name) + ' \u00b7 indicado ' + (k + 1) + ' de ' + c.nominees.length + '</div>' +
       '<div class="pic">' + avatar(n) + '</div><div class="pname grad">' + esc(n.name) + '</div>' + (n.who ? '<div class="pwho">' + esc(n.who) + '</div>' : '') +
-      '<div class="card ncard"><div class="qmark">\u201c</div><div class="ntext">' + esc(n.text) + '</div></div></div>', { type: 'nominee', seg: ci, c: c, step: 0 });
+      '<div class="card ncard"><div class="qmark">\u201c</div><div class="ntext">' + esc(n.text) + '</div></div></div>', { type: 'nominee', seg: ci, c: c, n: n, step: 0 });
   });
   // vote
   var R = 110, C = circ(R);
@@ -513,17 +513,27 @@ function cutTo(oldEl, apply) {
   if (dbg == null) timers.push(setTimeout(function () { open(null); }, CUT1));
   else if (dbg > CUT1) open(dbg - CUT1);
 }
+/* Nath's theme: when a nominee named Nath shows up, the generated music ducks and this file plays (put sao-joao.mp3 next to index.html) */
+var theme = null;
+function themeStart() {
+  if (!sound) return;
+  if (!theme) { theme = new Audio('sao-joao.mp3'); theme.loop = true; }
+  duck(true); theme.currentTime = 0; theme.volume = .9;
+  var p = theme.play(); if (p && p.catch) p.catch(function () { duck(false); });
+}
+function themeStop() { if (theme && !theme.paused) { theme.pause(); } }
 function goTo(i) {
   if (i < 0 || i >= slides.length || i === cur) return;
   var prev = slides[cur];
   clearTimers();
   if (prev && prev.type === 'vote') leaveVote();
-  resState = null; duck(false);
+  resState = null; duck(false); themeStop();
   cutCancel();
   var paint = function () { slides.forEach(function (s, k) { s.el.classList.remove('active', 'before', 'after'); s.el.classList.add(k < i ? 'before' : k > i ? 'after' : 'active'); }); };
   if (prev && !SETTLE && !REDUCED) cutTo(prev.el, paint); else paint();
   var from = cur; cur = i; var s = slides[i];
   if (s.type === 'nominee') setStep(s, (from > i || Q.get('step') === '1') ? 1 : 0, true);
+  if (s.type === 'nominee' && /\bnath/i.test((s.n.name || '') + ' ' + (s.n.who || ''))) themeStart();
   try { history.replaceState(null, '', '#' + i); } catch (e) {}
   paintHud(s);
   bpm = s.type === 'vote' ? 96 : s.type === 'result' ? 78 : 62;
