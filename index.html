@@ -349,7 +349,7 @@ function setMood(m) { Mu.mood = m; }
 function duck(on) { Mu.ducked = on; }
 var spec = { src: null, el: null };
 function fadeEl(el, to, ms, done) { clearInterval(el._f); var from = el.volume, n = Math.max(1, ms / 40), i = 0; el._f = setInterval(function () { i++; el.volume = Math.max(0, Math.min(1, from + (to - from) * i / n)); if (i >= n) { clearInterval(el._f); if (done) done(); } }, 40); }
-function special(src) { // a nominee can bring its own track (audio file next to index.html); without the file a forro stand-in plays
+function special(src, from) { // a nominee can bring its own track (audio file next to index.html); without the file a forro stand-in plays
   if (src === spec.src) return;
   if (spec.el) { var old = spec.el; spec.el = null; fadeEl(old, 0, 500, function () { old.pause(); old.removeAttribute('src'); }); }
   spec.src = src; Mu.hold = false; Mu.mode = 'carol';
@@ -358,6 +358,7 @@ function special(src) { // a nominee can bring its own track (audio file next to
   var el = new Audio(); el.loop = true; el.volume = 0; el.muted = !sound; spec.el = el;
   function fallback() { if (spec.el !== el) return; Mu.hold = false; Mu.mode = 'forro'; Mu.fpos = 0; if (ac) Mu.next = Math.max(Mu.next, ac.currentTime + .1); }
   el.addEventListener('error', fallback);
+  if (from) el.addEventListener('loadedmetadata', function () { try { el.currentTime = from; } catch (e) {} });
   el.src = src;
   var p = el.play(); if (p && p.then) p.then(function () { fadeEl(el, .9, 700); }).catch(fallback);
 }
@@ -392,7 +393,7 @@ CATS.forEach(function (c, ci) {
   c.nominees.forEach(function (n, k) {
     mk('<div class="nom"><div class="ncap caps">' + esc(c.name) + ' \u00b7 indicado ' + (k + 1) + ' de ' + c.nominees.length + '</div>' +
       (n.music ? '<div class="mys">?</div><div class="mq">E o pr\u00f3ximo indicado \u00e9\u2026</div>' : '') + '<div class="pic">' + avatar(n) + '</div><div class="pname grad">' + esc(n.name) + '</div>' + (n.who ? '<div class="pwho">' + esc(n.who) + '</div>' : '') +
-      '<div class="card ncard"><div class="qmark">\u201c</div><div class="ntext">' + esc(n.text) + '</div></div></div>', { type: 'nominee', seg: ci, c: c, n: n, step: 0, music: n.music, reveal: n.reveal });
+      '<div class="card ncard"><div class="qmark">\u201c</div><div class="ntext">' + esc(n.text) + '</div></div></div>', { type: 'nominee', seg: ci, c: c, n: n, step: 0, music: n.music, musicFrom: n.musicFrom, reveal: n.reveal, revealAt: n.revealAt });
   });
   // vote
   var R = 110, C = circ(R);
@@ -567,9 +568,17 @@ function goTo(i) {
   if (s.type === 'nominee') {
     var sus = !!s.music && (Q.has('sus') || (!SETTLE && from < i && Q.get('step') !== '1'));
     setSus(s, sus, true);
-    if (sus && !Q.has('sus')) later(function () { reveal(s); }, (s.reveal || 9) * 1000 + 1400);
+    if (sus && !Q.has('sus')) {
+      var t0 = Date.now(), fixed = (s.reveal || 9) * 1000 + 1400;
+      if (s.revealAt != null) timers.push(setInterval(function () { // reveal exactly when the track reaches revealAt; the timer is only a safety net
+        var tr = spec.el && !spec.el.paused && spec.el.readyState > 1;
+        if ((tr && spec.el.currentTime >= s.revealAt) || (!tr && Date.now() - t0 > fixed)) reveal(s);
+        if (!s.sus) return;
+      }, 100));
+      else later(function () { reveal(s); }, fixed);
+    }
   }
-  special(s.music || null);
+  special(s.music || null, s.musicFrom);
   try { history.replaceState(null, '', '#' + i); } catch (e) {}
   paintHud(s);
   bpm = s.type === 'vote' ? 96 : s.type === 'result' ? 78 : 62;
@@ -689,7 +698,7 @@ if (Q.has('fake')) { // rehearsal/screenshot helper: pre-seeds votes for every c
 var start = parseInt((Q.get('s') || location.hash.slice(1) || '0'), 10) || 0;
 if (DBG != null) goTo(parseInt(Q.get('from') || '0', 10));
 goTo(Math.max(0, Math.min(slides.length - 1, start)));
-window.__awards = { goTo: goTo, next: next, slides: slides, ingestVote: ingestVote, ingestState: ingestState };
+window.__awards = { spec: function () { return { src: spec.src, t: spec.el ? spec.el.currentTime : null, paused: spec.el ? spec.el.paused : null, ready: spec.el ? spec.el.readyState : null, err: spec.el && spec.el.error ? spec.el.error.code : null, mode: Mu.mode, hold: Mu.hold }; }, goTo: goTo, next: next, slides: slides, ingestVote: ingestVote, ingestState: ingestState };
 })();
 </script>
 </body>
