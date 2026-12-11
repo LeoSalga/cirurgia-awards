@@ -2,3 +2,4 @@ shots/
 config.json
 build.py
 __pycache__/
+audio/
