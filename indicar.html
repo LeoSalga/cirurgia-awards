@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Indique categorias: Cirurgia Internato Awards</title>
+<style>
+:root { --bg: #031a0d; --fg: #fff8ef; --muted: #b9cfae; --teal: #ff4a58; --red: #ff4d5e; --line: rgba(255,232,184,.22); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { min-height: 100dvh; background: radial-gradient(120% 70% at 50% 0%, #12482a, #082a15 45%, #031a0d); color: var(--fg);
+  font-family: "Segoe UI", system-ui, sans-serif; padding: 22px 18px 40px; display: flex; flex-direction: column; align-items: center; }
+main { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 16px; }
+.caps { font-size: 13px; font-weight: 700; letter-spacing: .26em; text-transform: uppercase; color: var(--teal); text-align: center; }
+h1 { font-size: 30px; line-height: 1.1; text-align: center; letter-spacing: -.02em; }
+p.m { color: var(--muted); text-align: center; font-size: 16px; line-height: 1.4; }
+label { display: block; font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+label small { font-weight: 400; color: var(--muted); }
+input, textarea { width: 100%; padding: 14px 16px; border-radius: 16px; border: 2px solid var(--line); background: rgba(20,84,44,.7); color: var(--fg); font: inherit; font-size: 17px; }
+textarea { min-height: 96px; resize: vertical; }
+input:focus, textarea:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px rgba(255,74,88,.25); }
+.btn { width: 100%; padding: 18px; border-radius: 999px; border: 0; background: var(--teal); color: #fff; font: inherit; font-size: 20px; font-weight: 800; cursor: pointer; }
+.btn:disabled { opacity: .35; }
+.link { background: none; border: 0; color: var(--teal); font: inherit; text-decoration: underline; padding: 10px; cursor: pointer; }
+.big { font-size: 90px; text-align: center; line-height: 1; }
+.err { color: var(--red); text-align: center; min-height: 20px; font-size: 15px; }
+.hp { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="data.js"></script>
+<script>
+(function () {
+'use strict';
+var A = window.AWARDS, TC = 'https://ntfy.sh/' + A.topic + '-c';
+var app = document.getElementById('app'), sending = false;
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var head = '<div class="caps">Cirurgia Internato Awards</div>';
+
+function form() {
+  var n = +localStorage.getItem('cia-sug-count') || 0;
+  app.innerHTML = head + '<h1>Indique uma categoria</h1>' +
+    '<p class="m">Que prêmio não pode faltar na festa? Sugira quantas categorias quiser, uma por vez.' + (n ? ' Você já enviou ' + n + '.' : '') + '</p>' +
+    '<div><label for="nm">Nome da categoria</label><input id="nm" maxlength="60" placeholder="Ex.: Melhor Plantão" autocomplete="off"></div>' +
+    '<div><label for="ds">Por que ela merece existir? <small>(opcional)</small></label><textarea id="ds" maxlength="300" placeholder="Um exemplo, uma história, quem seria indicado…"></textarea></div>' +
+    '<div><label for="by">Seu nome <small>(opcional)</small></label><input id="by" maxlength="40" placeholder="Pode deixar em branco" autocomplete="off"></div>' +
+    '<input class="hp" id="hp" tabindex="-1" autocomplete="off" aria-hidden="true">' +
+    '<div class="err" id="err"></div><button class="btn" id="go" disabled>Enviar sugestão</button>';
+  var nm = document.getElementById('nm'), go = document.getElementById('go');
+  nm.addEventListener('input', function () { go.disabled = nm.value.trim().length < 3; });
+  go.addEventListener('click', function () { send(0); });
+}
+
+function send(tries) {
+  if (sending) return;
+  var nm = document.getElementById('nm').value.trim(), ds = document.getElementById('ds').value.trim(), by = document.getElementById('by').value.trim();
+  if (document.getElementById('hp').value || nm.length < 3) return;
+  sending = true;
+  var btn = document.getElementById('go'), err = document.getElementById('err'); btn.disabled = true; btn.textContent = 'Enviando…';
+  fetch(TC, { method: 'POST', body: JSON.stringify({ n: nm, d: ds, b: by, t: Date.now() }) }).then(function (r) { if (!r.ok) throw 0; }).then(function () {
+    sending = false; localStorage.setItem('cia-sug-count', String((+localStorage.getItem('cia-sug-count') || 0) + 1));
+    app.innerHTML = head + '<div class="big">✅</div><h1>Sugestão enviada!</h1><p class="m">“' + esc(nm) + '” foi para a lista. Obrigado por ajudar a montar o awards.</p><button class="btn" id="more">Indicar outra categoria</button>';
+    document.getElementById('more').addEventListener('click', form);
+  }).catch(function () {
+    sending = false;
+    if (tries < 5) { err.textContent = 'Rede ocupada, tentando de novo…'; setTimeout(function () { send(tries + 1); }, 1500 * (tries + 1)); }
+    else { err.textContent = 'Não consegui enviar. Verifique o sinal e toque de novo.'; btn.disabled = false; btn.textContent = 'Enviar sugestão'; }
+  });
+}
+form();
+})();
+</script>
+</body>
+</html>
