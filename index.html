@@ -367,10 +367,11 @@ function special(src, from) { // a nominee can bring its own track (audio file n
   if (!src) return;
   Mu.hold = true;
   var el = new Audio(); el.loop = true; el.volume = 0; el.muted = !sound; spec.el = el;
+  var cands = [src]; if (location.protocol === 'https:') cands.push('http://localhost:8000/' + src); // hosted page can still reach a track served from this PC by abrir-telao.bat
   function fallback() { if (spec.el !== el) return; Mu.hold = false; Mu.mode = 'forro'; Mu.fpos = 0; if (ac) Mu.next = Math.max(Mu.next, ac.currentTime + .1); }
-  el.addEventListener('error', fallback);
+  el.addEventListener('error', function () { if (spec.el !== el) return; if (cands.length > 1) { cands.shift(); el.src = cands[0]; var q = el.play(); if (q && q.catch) q.catch(function () {}); } else fallback(); });
   if (from) el.addEventListener('loadedmetadata', function () { try { el.currentTime = from; } catch (e) {} });
-  el.src = src;
+  el.src = cands[0];
   var p = el.play(); if (p && p.then) p.then(function () { fadeEl(el, .9, 700); }).catch(fallback);
 }
 var cel = null;
