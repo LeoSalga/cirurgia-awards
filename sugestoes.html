@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sugestões de categorias: Cirurgia Internato Awards</title>
+<style>
+:root { --fg: #fff8ef; --muted: #b9cfae; --teal: #ff4a58; --line: rgba(255,232,184,.22); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { min-height: 100dvh; background: radial-gradient(120% 70% at 50% 0%, #12482a, #082a15 45%, #031a0d); color: var(--fg); font-family: "Segoe UI", system-ui, sans-serif; padding: 24px 18px 48px; display: flex; justify-content: center; }
+main { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 14px; }
+.caps { font-size: 13px; font-weight: 700; letter-spacing: .26em; text-transform: uppercase; color: var(--teal); text-align: center; }
+h1 { font-size: 30px; text-align: center; }
+p.m { color: var(--muted); text-align: center; }
+.card { border: 2px solid var(--line); background: rgba(20,84,44,.7); border-radius: 18px; padding: 16px 18px; }
+.card b { font-size: 20px; }
+.card .n { float: right; background: var(--teal); color: #fff; font-weight: 800; border-radius: 999px; padding: 2px 12px; }
+.card li { color: var(--muted); font-size: 14px; margin: 6px 0 0 18px; }
+button { padding: 12px; border-radius: 999px; border: 0; background: var(--teal); color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+<div class="caps">Cirurgia Internato Awards</div>
+<h1>Categorias sugeridas</h1>
+<p class="m" id="st">Carregando…</p>
+<div id="list" style="display:flex;flex-direction:column;gap:12px"></div>
+<button id="rf">Atualizar</button>
+</main>
+<script src="data.js"></script>
+<script>
+(function () {
+'use strict';
+var URL = 'https://ntfy.sh/' + window.AWARDS.topic + '-c/json?poll=1&since=all';
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function norm(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^(melhor|a melhor|o melhor)\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function load() {
+  document.getElementById('st').textContent = 'Carregando…';
+  fetch(URL).then(function (r) { return r.text(); }).then(function (t) {
+    var g = {}, total = 0;
+    t.split('\n').forEach(function (l) { try { var m = JSON.parse(l); if (m.event !== 'message') return; var d = JSON.parse(m.message); if (!d.n) return;
+      var k = norm(d.n); if (!k) return; total++; (g[k] = g[k] || { name: d.n, items: [] }).items.push(d); } catch (e) {} });
+    var arr = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.items.length - a.items.length; });
+    document.getElementById('st').textContent = total + ' sugestões em ' + arr.length + ' categorias (nomes parecidos são agrupados).';
+    document.getElementById('list').innerHTML = arr.map(function (c) {
+      var notes = c.items.filter(function (i) { return i.d || i.b; }).map(function (i) { return '<li>' + esc(i.d || '') + (i.b ? ' <i>(' + esc(i.b) + ')</i>' : '') + '</li>'; }).join('');
+      return '<div class="card"><span class="n">' + c.items.length + '</span><b>' + esc(c.name) + '</b>' + (notes ? '<ul>' + notes + '</ul>' : '') + '</div>';
+    }).join('');
+  }).catch(function () { document.getElementById('st').textContent = 'Não consegui carregar. Tente atualizar.'; });
+}
+document.getElementById('rf').addEventListener('click', load); load();
+})();
+</script>
+</body>
+</html>
