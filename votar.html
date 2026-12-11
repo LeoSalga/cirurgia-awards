@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vote: Cirurgia Internato Awards</title>
+<style>
+:root { --bg: #02100e; --fg: #eefaf7; --muted: #8fb8ae; --teal: #38e0c0; --red: #ff4d5e; --line: rgba(120,255,225,.22); }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { min-height: 100dvh; background: radial-gradient(120% 70% at 50% 0%, #0b3a33, #06201c 45%, #02100e); color: var(--fg);
+  font-family: "Segoe UI", system-ui, sans-serif; padding: 22px 18px 40px; display: flex; flex-direction: column; align-items: center; }
+main { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 16px; }
+.caps { font-size: 13px; font-weight: 700; letter-spacing: .26em; text-transform: uppercase; color: var(--teal); text-align: center; }
+h1 { font-size: 30px; line-height: 1.1; text-align: center; letter-spacing: -.02em; }
+p.m { color: var(--muted); text-align: center; font-size: 16px; line-height: 1.4; }
+.opt { width: 100%; text-align: left; padding: 18px 20px; border-radius: 20px; border: 2px solid var(--line); background: rgba(14,58,52,.7); color: var(--fg); font: inherit; cursor: pointer; transition: .2s; }
+.opt b { display: block; font-size: 20px; }
+.opt span { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); }
+.opt.sel { border-color: var(--teal); background: rgba(56,224,192,.2); box-shadow: 0 0 0 3px rgba(56,224,192,.25); }
+.btn { width: 100%; padding: 18px; border-radius: 999px; border: 0; background: var(--teal); color: #02100e; font: inherit; font-size: 20px; font-weight: 800; cursor: pointer; }
+.btn:disabled { opacity: .35; }
+.link { background: none; border: 0; color: var(--teal); font: inherit; text-decoration: underline; padding: 10px; cursor: pointer; }
+.big { font-size: 90px; text-align: center; line-height: 1; }
+.err { color: var(--red); text-align: center; min-height: 20px; font-size: 15px; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="data.js"></script>
+<script>
+(function () {
+'use strict';
+var A = window.AWARDS, NTFY = 'https://ntfy.sh/', TS = A.topic + '-s', TV = A.topic + '-v';
+var cid = new URLSearchParams(location.search).get('c');
+var cat = A.categories.filter(function (c) { return c.id === cid; })[0];
+var app = document.getElementById('app');
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var voter = localStorage.getItem('cia-voter');
+if (!voter) { voter = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); localStorage.setItem('cia-voter', voter); }
+var KEY = 'cia-voted-' + cid;
+
+function head(sub) { return '<div class="caps">Cirurgia Internato Awards</div>' + (sub || ''); }
+function message(icon, title, text, extra) { app.innerHTML = head() + '<div class="big">' + icon + '</div><h1>' + title + '</h1><p class="m">' + text + '</p>' + (extra || ''); }
+
+if (!cat) { message('🎬', 'Aguarde o telão', 'Escaneie o QR code que aparece na tela quando a votação abrir.'); return; }
+
+// one single request on load: is this category open right now?
+function checkOpen() {
+  var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+  return fetch(NTFY + TS + '/json?poll=1&since=all', ctl ? { signal: ctl.signal } : {}).then(function (r) { return r.text(); }).then(function (t) {
+    clearTimeout(to); var st = null;
+    t.split('\n').forEach(function (l) { try { var m = JSON.parse(l); if (m.event === 'message') { var d = JSON.parse(m.message); if (d.c === cid) st = d.t; } } catch (e) {} });
+    return st;
+  }).catch(function () { clearTimeout(to); return 'unknown'; });
+}
+
+var sel = null, sending = false;
+function ballot() {
+  var voted = localStorage.getItem(KEY);
+  app.innerHTML = head('<h1>' + esc(cat.name) + '</h1><p class="m">' + (voted !== null ? 'Você já votou. Pode mudar de ideia enquanto estiver aberto.' : 'Toque no seu favorito e confirme.') + '</p>') +
+    cat.nominees.map(function (n, i) { return '<button class="opt' + (voted === String(i) ? ' sel' : '') + '" data-i="' + i + '"><b>' + esc(n.name) + '</b>' + (n.who ? '<span>' + esc(n.who) + '</span>' : '') + '</button>'; }).join('') +
+    '<div class="err" id="err"></div><button class="btn" id="go" disabled>Confirmar voto</button>';
+  sel = null;
+  [].forEach.call(app.querySelectorAll('.opt'), function (b) { b.addEventListener('click', function () {
+    [].forEach.call(app.querySelectorAll('.opt'), function (x) { x.classList.remove('sel'); }); b.classList.add('sel'); sel = +b.dataset.i; document.getElementById('go').disabled = false; }); });
+  document.getElementById('go').addEventListener('click', send);
+}
+function send(tries) {
+  if (sel === null || sending) return; sending = true; tries = typeof tries === 'number' ? tries : 0;
+  var btn = document.getElementById('go'), err = document.getElementById('err'); btn.disabled = true; btn.textContent = 'Enviando…';
+  fetch(NTFY + TV, { method: 'POST', body: JSON.stringify({ c: cid, n: sel, v: voter }) }).then(function (r) { if (!r.ok) throw 0; }).then(function () {
+    sending = false; localStorage.setItem(KEY, String(sel));
+    message('✅', 'Voto registrado!', 'Você votou em <b>' + esc(cat.nominees[sel].name) + '</b>. Agora olhe o telão para ver o resultado.', '<button class="link" id="chg">Mudar meu voto</button>');
+    document.getElementById('chg').addEventListener('click', ballot);
+  }).catch(function () {
+    sending = false;
+    if (tries < 5) { err.textContent = 'Rede ocupada, tentando de novo…'; setTimeout(function () { sending = false; send(tries + 1); }, 1500 * (tries + 1)); }
+    else { err.textContent = 'Não consegui enviar. Verifique o sinal e toque de novo.'; btn.disabled = false; btn.textContent = 'Confirmar voto'; }
+  });
+}
+
+message('⏳', 'Um instante…', 'Conferindo se a votação está aberta.');
+checkOpen().then(function (st) {
+  if (st === 'close') message('🔒', 'Votação encerrada', 'Essa categoria já fechou. Olhe o telão para ver o vencedor!');
+  else if (st === null) message('🕓', 'Ainda não abriu', 'Essa categoria ainda não foi aberta no telão.', '<button class="btn" onclick="location.reload()">Tentar de novo</button>');
+  else ballot();
+});
+})();
+</script>
+</body>
+</html>
