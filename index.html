@@ -437,9 +437,10 @@ CATS.forEach(function (c, ci) {
     '<div class="center"><div class="caps r" style="--d:200">Categoria ' + pad(ci + 1) + ' de ' + pad(NC) + '</div>' +
     '<div class="icon pulse r" style="--d:350">' + esc(c.icon) + '</div>' +
     '<div class="title r" style="--d:550;max-width:1500px">' + esc(c.name) + '</div>' +
-    '<div class="lead mute r" style="--d:800">' + c.nominees.length + ' indicados. Prepare o voto.</div></div>', { type: 'intro', seg: ci, c: c });
+    (c.desc ? '<div class="lead r" style="--d:700;max-width:1400px;margin-top:26px;font-size:46px">' + esc(c.desc) + '</div>' : '') +
+    '<div class="lead mute r" style="--d:950">' + (c.open ? 'Todo mundo concorre. Prepare o voto.' : c.nominees.length + ' indicados. Prepare o voto.') + '</div></div>', { type: 'intro', seg: ci, c: c });
   // nominees: the person (photo + name) first; phrases then morph into a card, imitations go "COMO" -> imitated person
-  c.nominees.forEach(function (n, k) {
+  (c.open ? [] : c.nominees).forEach(function (n, k) {
     var como = c.mode === 'como';
     mk('<div class="nom' + (como ? ' cm' : '') + '"><div class="ncap caps">' + esc(c.name) + ' \u00b7 indicado ' + (k + 1) + ' de ' + c.nominees.length + '</div>' +
       (n.music ? '<div class="mys">?</div><div class="mq">E o pr\u00f3ximo indicado \u00e9\u2026</div>' : '') +
@@ -526,9 +527,13 @@ function enterResult(s) {
   var c = s.c, root = $('.res', s.el), rows = $('.rows', s.el), sus = $('.suspense', s.el);
   var t = tally(c.id), max = Math.max.apply(null, t.counts.concat([1])), top = Math.max.apply(null, t.counts);
   root.classList.remove('grown', 'won'); sus.classList.add('off');
-  rows.innerHTML = c.nominees.map(function (n, i) {
+  var order = c.nominees.map(function (_, i) { return i; });
+  if (c.open) order.sort(function (a, b) { return t.counts[b] - t.counts[a] || a - b; });
+  var NV = c.open ? Math.min(6, order.length) : order.length;
+  rows.innerHTML = order.slice(0, NV).map(function (i, pos) {
+    var n = c.nominees[i];
     var pct = t.total ? Math.round(t.counts[i] * 100 / t.total) : 0;
-    return '<div class="row r" style="--d:' + (250 + i * 120) + '" data-i="' + i + '"><div class="crown">♛</div><div class="nm"><span class="av">' + avatar(n) + '</span><div>' + esc(n.name) + (sub(n) ? '<small>' + esc(sub(n)) + '</small>' : '') + '</div></div>' +
+    return '<div class="row r" style="--d:' + (250 + pos * 120) + '" data-i="' + i + '"><div class="crown">♛</div><div class="nm"><span class="av">' + avatar(n) + '</span><div>' + esc(n.name) + (sub(n) ? '<small>' + esc(sub(n)) + '</small>' : '') + '</div></div>' +
       '<div class="track"><div class="fill" data-w="' + (t.counts[i] * 100 / max) + '"></div></div><div class="val">' + t.counts[i] + '<small>' + pct + '%</small></div></div>';
   }).join('');
   var done = false;
@@ -540,10 +545,10 @@ function enterResult(s) {
     done = true;
   }
   resState = { finish: function () { if (done) return false; clearTimers(); grow(); win(); return true; } };
-  later(function () { sus.classList.remove('off'); beep(660, .1, .1); duck(true); }, 1500 + c.nominees.length * 120);
-  [0, 1, 2].forEach(function (k) { later(function () { beep(660, .1, .1); }, 2200 + c.nominees.length * 120 + k * 900); });
-  later(function () { grow(); }, 3400 + c.nominees.length * 120);
-  later(function () { win(); }, 6200 + c.nominees.length * 120);
+  later(function () { sus.classList.remove('off'); beep(660, .1, .1); duck(true); }, 1500 + NV * 120);
+  [0, 1, 2].forEach(function (k) { later(function () { beep(660, .1, .1); }, 2200 + NV * 120 + k * 900); });
+  later(function () { grow(); }, 3400 + NV * 120);
+  later(function () { win(); }, 6200 + NV * 120);
 }
 
 function enterFinal(s) {

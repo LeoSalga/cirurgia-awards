@@ -21,6 +21,7 @@ p.m { color: var(--muted); text-align: center; font-size: 16px; line-height: 1.4
 .btn:disabled { opacity: .35; }
 .link { background: none; border: 0; color: var(--teal); font: inherit; text-decoration: underline; padding: 10px; cursor: pointer; }
 .big { font-size: 90px; text-align: center; line-height: 1; }
+.srch { width: 100%; padding: 14px 18px; border-radius: 999px; border: 2px solid var(--line); background: rgba(3,26,13,.6); color: var(--fg); font: inherit; font-size: 17px; }
 .err { color: var(--red); text-align: center; min-height: 20px; font-size: 15px; }
 </style>
 </head>
@@ -57,13 +58,19 @@ function checkOpen() {
 var sel = null, sending = false;
 function ballot() {
   var voted = localStorage.getItem(KEY);
-  app.innerHTML = head('<h1>' + esc(cat.name) + '</h1><p class="m">' + (voted !== null ? 'Você já votou. Pode mudar de ideia enquanto estiver aberto.' : 'Toque no seu favorito e confirme.') + '</p>') +
+  app.innerHTML = head('<h1>' + esc(cat.name) + '</h1>' + (cat.desc ? '<p class="m"><i>' + esc(cat.desc) + '</i></p>' : '') + '<p class="m">' + (voted !== null ? 'Você já votou. Pode mudar de ideia enquanto estiver aberto.' : 'Toque no seu favorito e confirme.') + '</p>') +
+    (cat.nominees.length > 12 ? '<input id="q" class="srch" type="search" placeholder="Buscar nome…" autocomplete="off">' : '') +
     cat.nominees.map(function (n, i) { return '<button class="opt' + (voted === String(i) ? ' sel' : '') + '" data-i="' + i + '"><b>' + esc(n.name) + '</b>' + (n.who ? '<span>' + esc(n.who) + '</span>' : '') + '</button>'; }).join('') +
     '<div class="err" id="err"></div><button class="btn" id="go" disabled>Confirmar voto</button>';
   sel = null;
   [].forEach.call(app.querySelectorAll('.opt'), function (b) { b.addEventListener('click', function () {
     [].forEach.call(app.querySelectorAll('.opt'), function (x) { x.classList.remove('sel'); }); b.classList.add('sel'); sel = +b.dataset.i; document.getElementById('go').disabled = false; }); });
   document.getElementById('go').addEventListener('click', send);
+  var q = document.getElementById('q');
+  if (q) q.addEventListener('input', function () {
+    var t = q.value.trim().toLowerCase();
+    [].forEach.call(app.querySelectorAll('.opt'), function (b) { b.style.display = !t || b.textContent.toLowerCase().indexOf(t) > -1 ? '' : 'none'; });
+  });
 }
 function send(tries) {
   if (sel === null || sending) return; sending = true; tries = typeof tries === 'number' ? tries : 0;
