@@ -566,7 +566,7 @@ function paintHud(s) {
 }
 var REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 var DBG = Q.has('cutat') ? +Q.get('cutat') : null;
-var CUT1 = 1800, CUT2 = 1000, cutS = null;
+var CUT1 = 1200, CUT2 = 900, cutS = null;
 var SCAL = '<svg width="420" height="80" viewBox="0 0 420 80" style="position:absolute;left:0;top:-46px;overflow:visible"><defs>' +
   '<linearGradient id="gb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e8f0e4"/><stop offset="1" stop-color="#a9c4a3"/></linearGradient>' +
   '<linearGradient id="gh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d92d3f"/><stop offset="1" stop-color="#6e0f1c"/></linearGradient></defs>' +
@@ -608,7 +608,7 @@ function cutTo(oldEl, apply) {
     sweep(1800, 300, .6, .5, 1.2, 'lowpass');
     if (at == null) timers.push(setTimeout(function () { cutCancel(); }, CUT2 + 80));
   }
-  sweep(2500, 9500, 1.7, .35, 4);
+  sweep(2500, 9500, 1.1, .35, 4);
   if (dbg == null) timers.push(setTimeout(function () { open(null); }, CUT1));
   else if (dbg > CUT1) open(dbg - CUT1);
 }
