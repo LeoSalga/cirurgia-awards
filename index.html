@@ -113,6 +113,7 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .slide.active .ncap, .slide.active .pname { animation: fadein .9s var(--ease) .3s both; }
 @keyframes popin { from { opacity: 0; transform: scale(.6); filter: blur(14px); } }
 @keyframes fadein { from { opacity: 0; filter: blur(12px); } }
+.ntext.combo { font-size: 42px; line-height: 1.35; white-space: pre-line; text-align: left; }
 .qmark { position: absolute; left: 40px; top: -80px; font-size: 360px; line-height: 1; color: rgba(255,74,88,.22); font-family: Georgia, serif; }
 .av { width: 84px; height: 84px; flex: none; border-width: 3px; font-size: 34px; }
 .row .nm { display: flex; align-items: center; gap: 22px; }
@@ -446,7 +447,7 @@ CATS.forEach(function (c, ci) {
       (n.music ? '<div class="mys">?</div><div class="mq">E o pr\u00f3ximo indicado \u00e9\u2026</div>' : '') +
       '<div class="pic">' + avatar(n) + '</div><div class="pname grad">' + esc(n.name) + '</div>' + (n.who ? '<div class="pwho">' + esc(n.who) + '</div>' : '') +
       (como ? '<div class="como">COMO</div><div class="alvopic">' + avatar({ img: n.alvoImg, name: n.como }) + '</div><div class="alvo grad">' + esc(n.como) + '</div>'
-        : '<div class="card ncard"><div class="qmark">\u201c</div><div class="ntext">' + esc(n.text) + '</div></div>') + '</div>',
+        : '<div class="card ncard"><div class="qmark">\u201c</div><div class="ntext' + (/\n/.test(n.text || '') ? ' combo' : '') + '">' + esc(n.text) + '</div></div>') + '</div>',
       { type: 'nominee', seg: ci, c: c, n: n, step: 0, max: como ? 2 : 1, music: n.music, musicFrom: n.musicFrom, reveal: n.reveal, revealAt: n.revealAt });
   });
   // vote
