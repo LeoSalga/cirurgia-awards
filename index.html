@@ -200,6 +200,7 @@ body.settle *, body.settle *::before, body.settle *::after { animation-duration:
 <canvas id="confetti"></canvas>
 <div id="net"><i></i><span>conectando…</span></div>
 <script src="data.js"></script>
+<script src="mqtt.js"></script>
 <script>
 (function () {
 'use strict';
@@ -214,55 +215,73 @@ function sub(n) { return n.como ? 'como ' + n.como : n.who; }
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 var CATS = A.categories, NC = CATS.length;
 
-/* ================= data layer: ntfy.sh (or demo) ================= */
-var NTFY = 'https://ntfy.sh/', TS = A.topic + '-s', TV = A.topic + '-v';
-var votes = [], wins = {}, listeners = [];
+/* ================= data layer: MQTT (or demo) ================= */
+var votes = {}, rounds = {}, listeners = [], mq = null;
+var ROUND_TTL = 12 * 3600; // rounds older than this (rehearsals) are not counted
 function nowS() { return Date.now() / 1000; }
-function ingestState(d, t) {
-  if (!d || !wins || !CATS.some(function (c) { return c.id === d.c; })) return;
-  var w = wins[d.c] = wins[d.c] || [], last = w[w.length - 1];
-  if (d.t === 'open') { if (!last || last.cl != null) w.push({ o: t, cl: null }); }
-  else if (d.t === 'close' && last && last.cl == null) last.cl = t;
-  fire();
+function known(cid) { return CATS.some(function (c) { return c.id === cid; }); }
+function room(cid) { return rounds[cid] = rounds[cid] || { open: false, closedAt: 0, list: [] }; }
+var SAVE = 'cia-rounds-' + A.topic; // the deck keeps its own round ids, so a reload never depends on the broker being quick
+try {
+  if (!DEMO && !Q.has('zerar')) { var kept = JSON.parse(localStorage.getItem(SAVE)) || {}; Object.keys(kept).forEach(function (c) { rounds[c] = { open: false, closedAt: 0, list: kept[c] }; }); }
+} catch (e) {}
+function saveRounds() {
+  if (DEMO) return;
+  var keep = {}; Object.keys(rounds).forEach(function (c) { keep[c] = rounds[c].list; });
+  try { localStorage.setItem(SAVE, JSON.stringify(keep)); } catch (e) {}
 }
-function ingestVote(d, t) {
+function ingestState(d) { // merges round ids, so a reloaded deck keeps counting; this deck alone decides open/closed
+  if (!d || !known(d.c) || !Array.isArray(d.rounds)) return;
+  var st = room(d.c);
+  d.rounds.forEach(function (r) { if (r && r.id && !st.list.some(function (x) { return x.id === r.id; })) st.list.push({ id: r.id, at: r.at }); });
+  saveRounds(); fire();
+}
+function ingestVote(d, retained) {
   var cat = d && CATS.filter(function (c) { return c.id === d.c; })[0];
   if (!cat || typeof d.n !== 'number' || d.n < 0 || d.n >= cat.nominees.length || !d.v) return;
-  votes.push({ t: t, c: d.c, n: d.n, v: String(d.v).slice(0, 64) });
+  var st = room(d.c);
+  if (!retained && !st.open && st.closedAt && nowS() - st.closedAt > 3) return; // late vote
+  (votes[d.c] = votes[d.c] || {})[String(d.v).slice(0, 64)] = { n: d.n, r: d.r };
   fire();
 }
 function fire() { listeners.forEach(function (f) { f(); }); }
 function tally(cid) {
-  var w = wins[cid] || [], by = {}, cat = CATS.filter(function (c) { return c.id === cid; })[0];
-  votes.forEach(function (x) {
-    if (x.c !== cid) return;
-    if (!w.some(function (i) { return x.t >= i.o - 1 && x.t <= (i.cl == null ? Infinity : i.cl + 3); })) return;
-    by[x.v] = x.n;
-  });
+  var ids = {}, by = votes[cid] || {}, cat = CATS.filter(function (c) { return c.id === cid; })[0];
+  room(cid).list.forEach(function (r) { if (nowS() - r.at < ROUND_TTL) ids[r.id] = 1; });
   var counts = cat.nominees.map(function () { return 0; }), total = 0;
-  Object.keys(by).forEach(function (v) { counts[by[v]]++; total++; });
+  Object.keys(by).forEach(function (v) { var x = by[v]; if (!ids[x.r]) return; counts[x.n]++; total++; });
   return { counts: counts, total: total };
 }
 var netEl = $('#net');
 function setNet(state, label) { netEl.className = state; netEl.lastChild.textContent = label; }
+function announce(cid) {
+  if (DEMO) return;
+  var st = room(cid), list = st.list.filter(function (r) { return nowS() - r.at < ROUND_TTL; });
+  mq.publish(A.topic + '/s/' + cid, { c: cid, open: st.open, rounds: list }, true);
+}
+setInterval(function () { // repeat the open state: a phone that just scanned gets it without waiting for the broker's stored copy
+  Object.keys(rounds).forEach(function (c) { if (rounds[c].open) announce(c); });
+}, 2500);
+function setOpen(cid, open) {
+  var st = room(cid);
+  if (open && !st.open) st.list.push({ id: Math.random().toString(36).slice(2, 10), at: nowS() });
+  if (!open && st.open) st.closedAt = nowS();
+  if (!open && !st.list.length) return;
+  st.open = open; saveRounds(); announce(cid); fire();
+}
+function castDemo(cid, n, voter) { var l = room(cid).list; ingestVote({ c: cid, n: n, v: voter, r: l.length ? l[l.length - 1].id : '' }, true); }
 function connect() {
   if (DEMO) { setNet('ok', 'modo demonstração'); return; }
-  var up = 0;
-  function open(topic, handler) {
-    var es = new EventSource(NTFY + topic + '/sse?since=all');
-    es.onopen = function () { up++; setNet('ok', 'votos online'); };
-    es.onmessage = function (e) {
-      try { var m = JSON.parse(e.data); if (m.event === 'message') handler(JSON.parse(m.message), m.time); } catch (err) {}
-    };
-    es.onerror = function () { setNet('bad', 'sem conexão: tentando de novo'); };
-  }
-  open(TS, ingestState); open(TV, ingestVote);
-}
-function publish(topic, obj, tries) {
-  tries = tries || 0;
-  if (DEMO) { var t = nowS(); if (topic === TS) ingestState(obj, t); else ingestVote(obj, t); return; }
-  fetch(NTFY + topic, { method: 'POST', body: JSON.stringify(obj) }).then(function (r) { if (!r.ok) throw 0; }).catch(function () {
-    if (tries < 6) setTimeout(function () { publish(topic, obj, tries + 1); }, 1200 * (tries + 1));
+  var reset = Q.has('zerar');
+  mq = mqttConnect({
+    topics: [A.topic + '/s/+', A.topic + '/v/+/+'],
+    onStatus: function (on) { setNet(on ? 'ok' : 'bad', on ? 'votos online' : 'sem conexão: tentando de novo'); },
+    onConnect: function () { // ?zerar wipes the previous rounds once, before reading them back
+      if (!reset) return; reset = false;
+      CATS.forEach(function (c) { announce(c.id); }); saveRounds();
+      history.replaceState(null, '', location.pathname + location.hash);
+    },
+    onMessage: function (topic, d, retained) { if (topic.indexOf(A.topic + '/s/') === 0) ingestState(d); else ingestVote(d, retained); }
   });
 }
 
@@ -488,7 +507,7 @@ function enterVote(s) {
   var c = s.c, secs = A.voteSeconds, left = secs, el = s.el, tm = $('.tm', el), fg = $('.fg', el), ring = $('.ring', el), cn = $('.cn', el), closed = $('.closed', el);
   closed.classList.remove('on'); fg.style.strokeDashoffset = 0; ring.classList.remove('low');
   voteState = { c: c, paused: false, done: false, s: s };
-  publish(TS, { t: 'open', c: c.id });
+  setOpen(c.id, true);
   function paint() { tm.textContent = Math.floor(left / 60) + ':' + pad(left % 60); fg.style.strokeDashoffset = s.C * (1 - left / secs); ring.classList.toggle('low', left <= 10); cn.textContent = tally(c.id).total; }
   voteState.paint = paint; voteState.add = function (x) { left += x; secs = Math.max(secs, left); paint(); };
   paint();
@@ -504,7 +523,7 @@ function enterVote(s) {
     demoTimer = setInterval(function () {
       if (id > 38) return; id++; var r = Math.random() * w.reduce(function (a, b) { return a + b; }, 0), n = 0;
       while (r > w[n] && n < w.length - 1) { r -= w[n]; n++; }
-      publish(TV, { c: c.id, n: n, v: 'demo' + c.id + id });
+      castDemo(c.id, n, 'demo' + c.id + id);
     }, 420);
   }
 }
@@ -512,14 +531,14 @@ function leaveVote(silent) {
   if (!voteState) return;
   clearInterval(voteState.tick); clearInterval(demoTimer);
   var i = listeners.indexOf(voteState.l); if (i >= 0) listeners.splice(i, 1);
-  publish(TS, { t: 'close', c: voteState.c.id });
+  setOpen(voteState.c.id, false);
   voteState = null;
 }
 function closeVote(auto) {
   if (!voteState || voteState.done) return;
   voteState.done = true; var s = voteState.s; beep(220, .5, .15, 'sawtooth');
   $('.closed', s.el).classList.add('on');
-  publish(TS, { t: 'close', c: voteState.c.id });
+  setOpen(voteState.c.id, false);
   later(function () { if (cur === slides.indexOf(s)) go(1); }, auto ? 2600 : 900);
 }
 
@@ -752,7 +771,10 @@ function cfFrame() {
 /* ================= boot ================= */
 fit(); size(); addEventListener('resize', size); requestAnimationFrame(frame); connect();
 if (Q.has('fake')) { // rehearsal/screenshot helper: pre-seeds votes for every category
-  CATS.forEach(function (c, ci) { ingestState({ t: 'open', c: c.id }, 1); for (var i = 0; i < 31; i++) ingestVote({ c: c.id, n: (i * 7 + ci) % 5 % c.nominees.length < 2 ? ci % c.nominees.length : i % c.nominees.length, v: 'f' + ci + '_' + i }, 5 + i); ingestState({ t: 'close', c: c.id }, 100); });
+  CATS.forEach(function (c, ci) {
+    room(c.id).list.push({ id: 'fake', at: nowS() });
+    for (var i = 0; i < 31; i++) ingestVote({ c: c.id, n: (i * 7 + ci) % 5 % c.nominees.length < 2 ? ci % c.nominees.length : i % c.nominees.length, v: 'f' + ci + '_' + i, r: 'fake' }, true);
+  });
 }
 var start = parseInt((Q.get('s') || location.hash.slice(1) || '0'), 10) || 0;
 if (DBG != null) goTo(parseInt(Q.get('from') || '0', 10));

@@ -28,10 +28,11 @@ p.m { color: var(--muted); text-align: center; font-size: 16px; line-height: 1.4
 <body>
 <main id="app"></main>
 <script src="data.js"></script>
+<script src="mqtt.js"></script>
 <script>
 (function () {
 'use strict';
-var A = window.AWARDS, NTFY = 'https://ntfy.sh/', TS = A.topic + '-s', TV = A.topic + '-v';
+var A = window.AWARDS, mq = null, open = false, round = '', view = '';
 var cid = new URLSearchParams(location.search).get('c');
 var cat = A.categories.filter(function (c) { return c.id === cid; })[0];
 var app = document.getElementById('app');
@@ -45,19 +46,10 @@ function message(icon, title, text, extra) { app.innerHTML = head() + '<div clas
 
 if (!cat) { message('🎬', 'Aguarde o telão', 'Escaneie o QR code que aparece na tela quando a votação abrir.'); return; }
 
-// one single request on load: is this category open right now?
-function checkOpen() {
-  var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
-  return fetch(NTFY + TS + '/json?poll=1&since=all', ctl ? { signal: ctl.signal } : {}).then(function (r) { return r.text(); }).then(function (t) {
-    clearTimeout(to); var st = null;
-    t.split('\n').forEach(function (l) { try { var m = JSON.parse(l); if (m.event === 'message') { var d = JSON.parse(m.message); if (d.c === cid) st = d.t; } } catch (e) {} });
-    return st;
-  }).catch(function () { clearTimeout(to); return 'unknown'; });
-}
-
 var sel = null, sending = false;
 function ballot() {
-  var voted = localStorage.getItem(KEY);
+  view = 'ballot';
+  var voted = localStorage.getItem(KEY + round);
   app.innerHTML = head('<h1>' + esc(cat.name) + '</h1>' + (cat.desc ? '<p class="m"><i>' + esc(cat.desc) + '</i></p>' : '') + '<p class="m">' + (voted !== null ? 'Você já votou. Pode mudar de ideia enquanto estiver aberto.' : 'Toque no seu favorito e confirme.') + '</p>') +
     (cat.nominees.length > 12 ? '<input id="q" class="srch" type="search" placeholder="Buscar nome…" autocomplete="off">' : '') +
     cat.nominees.map(function (n, i) { return '<button class="opt' + (voted === String(i) ? ' sel' : '') + '" data-i="' + i + '"><b>' + esc(n.name) + '</b>' + (n.who ? '<span>' + esc(n.who) + '</span>' : '') + '</button>'; }).join('') +
@@ -72,25 +64,38 @@ function ballot() {
     [].forEach.call(app.querySelectorAll('.opt'), function (b) { b.style.display = !t || b.textContent.toLowerCase().indexOf(t) > -1 ? '' : 'none'; });
   });
 }
-function send(tries) {
-  if (sel === null || sending) return; sending = true; tries = typeof tries === 'number' ? tries : 0;
-  var btn = document.getElementById('go'), err = document.getElementById('err'); btn.disabled = true; btn.textContent = 'Enviando…';
-  fetch(NTFY + TV, { method: 'POST', body: JSON.stringify({ c: cid, n: sel, v: voter }) }).then(function (r) { if (!r.ok) throw 0; }).then(function () {
-    sending = false; localStorage.setItem(KEY, String(sel));
-    message('✅', 'Voto registrado!', 'Você votou em <b>' + esc(cat.nominees[sel].name) + '</b>. Agora olhe o telão para ver o resultado.', '<button class="link" id="chg">Mudar meu voto</button>');
-    document.getElementById('chg').addEventListener('click', ballot);
-  }).catch(function () {
-    sending = false;
-    if (tries < 5) { err.textContent = 'Rede ocupada, tentando de novo…'; setTimeout(function () { sending = false; send(tries + 1); }, 1500 * (tries + 1)); }
-    else { err.textContent = 'Não consegui enviar. Verifique o sinal e toque de novo.'; btn.disabled = false; btn.textContent = 'Confirmar voto'; }
+function send() {
+  if (sel === null || sending) return; sending = true;
+  var btn = document.getElementById('go'), err = document.getElementById('err'), choice = sel; btn.disabled = true; btn.textContent = 'Enviando…';
+  var slow = setTimeout(function () { err.textContent = 'Rede lenta, aguarde…'; }, 4000);
+  var giveUp = setTimeout(function () {
+    cancel(); clearTimeout(slow); sending = false;
+    err.textContent = 'Não consegui enviar. Verifique o sinal e toque de novo.'; btn.disabled = false; btn.textContent = 'Confirmar voto';
+  }, 15000);
+  var cancel = mq.publish(A.topic + '/v/' + cid + '/' + voter, { c: cid, n: choice, v: voter, r: round }, true, function () {
+    clearTimeout(slow); clearTimeout(giveUp); sending = false; view = 'done'; localStorage.setItem(KEY + round, String(choice));
+    message('✅', 'Voto registrado!', 'Você votou em <b>' + esc(cat.nominees[choice].name) + '</b>. Agora olhe o telão para ver o resultado.', '<button class="link" id="chg">Mudar meu voto</button>');
+    document.getElementById('chg').addEventListener('click', function () { if (open) ballot(); else show(); });
   });
 }
 
+function show() {
+  if (open) { if (view !== 'ballot' && view !== 'done') ballot(); return; }
+  if (round) { if (view !== 'done') { view = 'closed'; message('🔒', 'Votação encerrada', 'Essa categoria já fechou. Olhe o telão para ver o vencedor!'); } return; }
+  view = 'wait'; message('🕓', 'Ainda não abriu', 'Essa categoria ainda não foi aberta no telão. Esta página abre sozinha quando a votação começar.');
+}
+
 message('⏳', 'Um instante…', 'Conferindo se a votação está aberta.');
-checkOpen().then(function (st) {
-  if (st === 'close') message('🔒', 'Votação encerrada', 'Essa categoria já fechou. Olhe o telão para ver o vencedor!');
-  else if (st === null) message('🕓', 'Ainda não abriu', 'Essa categoria ainda não foi aberta no telão.', '<button class="btn" onclick="location.reload()">Tentar de novo</button>');
-  else ballot();
+var offline = setTimeout(function () { message('📶', 'Sem conexão', 'Verifique o sinal. Continuo tentando sozinho.'); }, 8000);
+mq = mqttConnect({
+  topics: [A.topic + '/s/' + cid],
+  onMessage: function (topic, d) {
+    var last = d && d.rounds && d.rounds[d.rounds.length - 1];
+    var next = last && Date.now() / 1000 - last.at < 12 * 3600 ? last.id : '';
+    if (next !== round) view = '';
+    round = next; open = !!(d && d.open && round); clearTimeout(offline); show();
+  },
+  onSubscribed: function () { clearTimeout(offline); setTimeout(function () { if (!view) show(); }, 4000); } // nothing stored and no repeat: never opened
 });
 })();
 </script>

@@ -28,27 +28,29 @@ button { padding: 12px; border-radius: 999px; border: 0; background: var(--teal)
 <button id="rf">Atualizar</button>
 </main>
 <script src="data.js"></script>
+<script src="mqtt.js"></script>
 <script>
 (function () {
 'use strict';
-var URL = 'https://ntfy.sh/' + window.AWARDS.topic + '-c/json?poll=1&since=all';
+var found = {}, timer = null;
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function norm(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^(melhor|a melhor|o melhor)\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
-function load() {
-  document.getElementById('st').textContent = 'Carregando…';
-  fetch(URL).then(function (r) { return r.text(); }).then(function (t) {
+function render() {
     var g = {}, total = 0;
-    t.split('\n').forEach(function (l) { try { var m = JSON.parse(l); if (m.event !== 'message') return; var d = JSON.parse(m.message); if (!d.n) return;
-      var k = norm(d.n); if (!k) return; total++; (g[k] = g[k] || { name: d.n, items: [] }).items.push(d); } catch (e) {} });
+    Object.keys(found).forEach(function (id) { var d = found[id], k = norm(String(d.n)); if (!k) return; total++; (g[k] = g[k] || { name: d.n, items: [] }).items.push(d); });
     var arr = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.items.length - a.items.length; });
     document.getElementById('st').textContent = total + ' sugestões em ' + arr.length + ' categorias (nomes parecidos são agrupados).';
     document.getElementById('list').innerHTML = arr.map(function (c) {
       var notes = c.items.filter(function (i) { return i.d || i.b; }).map(function (i) { return '<li>' + esc(i.d || '') + (i.b ? ' <i>(' + esc(i.b) + ')</i>' : '') + '</li>'; }).join('');
       return '<div class="card"><span class="n">' + c.items.length + '</span><b>' + esc(c.name) + '</b>' + (notes ? '<ul>' + notes + '</ul>' : '') + '</div>';
     }).join('');
-  }).catch(function () { document.getElementById('st').textContent = 'Não consegui carregar. Tente atualizar.'; });
 }
-document.getElementById('rf').addEventListener('click', load); load();
+document.getElementById('rf').addEventListener('click', render);
+mqttConnect({
+  topics: [window.AWARDS.topic + '/c/+'],
+  onMessage: function (topic, d) { if (!d || !d.n) return; found[topic] = d; clearTimeout(timer); timer = setTimeout(render, 300); },
+  onSubscribed: function () { timer = setTimeout(render, 1500); }
+});
 })();
 </script>
 </body>
