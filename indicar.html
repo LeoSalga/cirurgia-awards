@@ -29,10 +29,11 @@ input:focus, textarea:focus { outline: none; border-color: var(--teal); box-shad
 <body>
 <main id="app"></main>
 <script src="data.js"></script>
+<script src="mqtt.js"></script>
 <script>
 (function () {
 'use strict';
-var A = window.AWARDS, TC = 'https://ntfy.sh/' + A.topic + '-c';
+var A = window.AWARDS, mq = mqttConnect({ onMessage: function () {} });
 var app = document.getElementById('app'), sending = false;
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 var head = '<div class="caps">Cirurgia Internato Awards</div>';
@@ -48,23 +49,23 @@ function form() {
     '<div class="err" id="err"></div><button class="btn" id="go" disabled>Enviar sugestão</button>';
   var nm = document.getElementById('nm'), go = document.getElementById('go');
   nm.addEventListener('input', function () { go.disabled = nm.value.trim().length < 3; });
-  go.addEventListener('click', function () { send(0); });
+  go.addEventListener('click', send);
 }
 
-function send(tries) {
+function send() {
   if (sending) return;
   var nm = document.getElementById('nm').value.trim(), ds = document.getElementById('ds').value.trim(), by = document.getElementById('by').value.trim();
   if (document.getElementById('hp').value || nm.length < 3) return;
   sending = true;
   var btn = document.getElementById('go'), err = document.getElementById('err'); btn.disabled = true; btn.textContent = 'Enviando…';
-  fetch(TC, { method: 'POST', body: JSON.stringify({ n: nm, d: ds, b: by, t: Date.now() }) }).then(function (r) { if (!r.ok) throw 0; }).then(function () {
+  var giveUp = setTimeout(function () {
+    cancel(); sending = false; err.textContent = 'Não consegui enviar. Verifique o sinal e toque de novo.'; btn.disabled = false; btn.textContent = 'Enviar sugestão';
+  }, 15000);
+  var cancel = mq.publish(A.topic + '/c/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), { n: nm, d: ds, b: by, t: Date.now() }, true, function () {
+    clearTimeout(giveUp);
     sending = false; localStorage.setItem('cia-sug-count', String((+localStorage.getItem('cia-sug-count') || 0) + 1));
     app.innerHTML = head + '<div class="big">✅</div><h1>Sugestão enviada!</h1><p class="m">“' + esc(nm) + '” foi para a lista. Obrigado por ajudar a montar o awards.</p><button class="btn" id="more">Indicar outra categoria</button>';
     document.getElementById('more').addEventListener('click', form);
-  }).catch(function () {
-    sending = false;
-    if (tries < 5) { err.textContent = 'Rede ocupada, tentando de novo…'; setTimeout(function () { send(tries + 1); }, 1500 * (tries + 1)); }
-    else { err.textContent = 'Não consegui enviar. Verifique o sinal e toque de novo.'; btn.disabled = false; btn.textContent = 'Enviar sugestão'; }
   });
 }
 form();
